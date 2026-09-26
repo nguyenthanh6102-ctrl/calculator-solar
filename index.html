@@ -27,6 +27,9 @@
     --danger-tint:#FEE2E2;
     --success:#16A34A;
     --success-tint:#DCFCE7;
+    --batt:#0D9488;
+    --batt-deep:#0F766E;
+    --batt-tint:#CCFBF1;
   }
   *{box-sizing:border-box;}
   html,body{background:var(--bg);color:var(--text);}
@@ -137,6 +140,32 @@
       </div>
     </div>
     <p class="text-xs text-[var(--muted)] mt-2">Chọn tỉ lệ Ngày/Đêm mong muốn — công cụ sẽ tự co giãn % của từng giờ theo đúng hình dạng đang có (giờ nào đang cao vẫn cao hơn), chỉ đổi tổng tỉ trọng Ngày/Đêm. Không cần sửa tay từng ô trong bảng.</p>
+
+    <!-- ===== LƯU TRỮ (BESS) ===== -->
+    <div class="mt-4 pt-4 border-t border-[var(--border)]">
+      <label class="flex items-center gap-2.5 cursor-pointer select-none w-fit">
+        <input id="inputStorageEnable" type="checkbox" class="w-4 h-4 rounded border-[var(--border)] accent-[var(--batt)]">
+        <span class="text-sm font-medium">Bổ sung công suất lưu trữ (pin lưu trữ / BESS)</span>
+      </label>
+
+      <div id="storageOptionsWrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Công suất lưu trữ</label>
+          <select id="inputStoragePreset" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
+            <option value="5">5 kWp</option>
+            <option value="14">14 kWp</option>
+            <option value="16">16 kWp</option>
+            <option value="custom">Tùy chỉnh&hellip;</option>
+          </select>
+        </div>
+        <div id="storageCustomWrap" class="hidden">
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Công suất lưu trữ tùy chỉnh (kWp)</label>
+          <input id="inputStorageCustom" type="text" inputmode="decimal" value="5"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+      </div>
+      <p id="storageHint" class="hidden text-xs text-[var(--muted)] mt-2">Công suất này được cộng thẳng vào công suất PV gợi ý bên dưới (mục 3), để hệ thống vừa đủ tải vừa sạc pin lưu trữ.</p>
+    </div>
   </section>
 
   <div class="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
@@ -197,9 +226,16 @@
         </div>
 
         <div class="rounded-xl p-4 sm:p-5 text-white" style="background:linear-gradient(135deg, var(--day), #D97706);">
-          <div class="text-[11px] font-medium text-amber-50/90 mb-1">Gợi ý công suất hệ thống hòa lưới</div>
-          <div id="suggestedKwp" class="font-display font-bold text-4xl leading-tight">0.00 <span class="text-lg font-medium">kWp</span></div>
-          <div class="text-[11px] font-mono text-amber-50/80 mt-2">= Tổng kWh ban ngày ÷ PSH ÷ 0.8</div>
+          <div class="text-[11px] font-medium text-amber-50/90 mb-2">Gợi ý công suất hệ thống hòa lưới</div>
+
+          <div id="kwpFormula" class="font-mono text-[11px] sm:text-[12px] text-amber-50/95 leading-relaxed space-y-1 mb-3">
+            <!-- filled by JS -->
+          </div>
+
+          <div class="pt-3 border-t border-white/25 flex items-end justify-between gap-2">
+            <div id="suggestedKwp" class="font-display font-bold text-4xl leading-tight">0.00 <span class="text-lg font-medium">kWp</span></div>
+            <div id="suggestedKwpNote" class="hidden text-[11px] font-mono text-amber-50/90 text-right pb-1"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -238,7 +274,10 @@
   const state = {
     monthlyKwh: 900,
     psh: 4.0,
-    percents: PROFILES.office.slice() // nguồn dữ liệu gốc — luôn tính kWh từ đây
+    percents: PROFILES.office.slice(), // nguồn dữ liệu gốc — luôn tính kWh từ đây
+    storageEnabled: false,
+    storagePreset: '5',
+    storageCustom: 5
   };
 
   // ===================== DOM REFS =====================
@@ -254,11 +293,19 @@
   const elDayRatioSeg     = document.getElementById('dayRatioSeg');
   const elNightRatioSeg   = document.getElementById('nightRatioSeg');
   const elSuggestedKwp    = document.getElementById('suggestedKwp');
+  const elSuggestedKwpNote= document.getElementById('suggestedKwpNote');
+  const elKwpFormula      = document.getElementById('kwpFormula');
   const elSaveIndicator   = document.getElementById('saveIndicator');
   const elBtnReset        = document.getElementById('btnResetData');
   const elRatioPreset     = document.getElementById('inputRatioPreset');
   const elRatioCustom     = document.getElementById('inputRatioCustom');
   const elCustomRatioWrap = document.getElementById('customRatioWrap');
+  const elStorageEnable   = document.getElementById('inputStorageEnable');
+  const elStorageOptionsWrap = document.getElementById('storageOptionsWrap');
+  const elStoragePreset   = document.getElementById('inputStoragePreset');
+  const elStorageCustomWrap = document.getElementById('storageCustomWrap');
+  const elStorageCustom   = document.getElementById('inputStorageCustom');
+  const elStorageHint     = document.getElementById('storageHint');
 
   // ===================== HÀM TÍNH TOÁN =====================
 
@@ -270,6 +317,15 @@
   // kWh của 1 giờ = (điện/ngày) * % giờ đó / 100
   function hourKwh(h){
     return dailyKwh() * state.percents[h] / 100;
+  }
+
+  // Công suất lưu trữ đang chọn (kWp) — cộng thẳng vào công suất PV gợi ý
+  function getStorageKwp(){
+    if (!state.storageEnabled) return 0;
+    if (state.storagePreset === 'custom'){
+      return Math.max(0, state.storageCustom);
+    }
+    return Number(state.storagePreset) || 0;
   }
 
   function fmt(n, digits){
@@ -413,9 +469,11 @@
     const dayPct   = grandTotal > 0 ? (dayTotal / grandTotal) * 100 : 0;
     const nightPct = 100 - dayPct;
 
-    // Công thức gợi ý công suất: kWp = kWh ban ngày / PSH / 0.8 (hệ số hiệu suất hệ thống)
+    // Công thức gợi ý công suất cho tải: kWp = kWh ban ngày / PSH / 0.8 (hệ số hiệu suất hệ thống)
     const psh = state.psh > 0 ? state.psh : 0.0001;
-    const suggestedKwp = dayTotal / psh / 0.8;
+    const loadKwp = dayTotal / psh / 0.8;
+    const storageKwp = getStorageKwp();
+    const totalKwp = loadKwp + storageKwp;
 
     elDayTotal.textContent   = fmt(dayTotal, 1)   + ' kWh';
     elNightTotal.textContent = fmt(nightTotal, 1) + ' kWh';
@@ -425,9 +483,24 @@
     elDayRatioSeg.style.width   = dayPct + '%';
     elNightRatioSeg.style.width = nightPct + '%';
 
-    elSuggestedKwp.innerHTML = fmt(suggestedKwp, 2) + ' <span class="text-lg font-medium">kWp</span>';
+    // Hiển thị công thức từng bước để dễ hình dung, thay số thực tế vào công thức
+    let formulaHtml = `<div>PV cho tải = (${fmt(dayTotal,1)} kWh ÷ ${fmt(psh,1)} h) ÷ 0.8 = <b>${fmt(loadKwp,2)} kWp</b></div>`;
+    if (storageKwp > 0){
+      formulaHtml += `<div>+ Công suất lưu trữ bổ sung = <b>${fmt(storageKwp,2)} kWp</b></div>`;
+      formulaHtml += `<div class="pt-0.5">Tổng đề xuất = ${fmt(loadKwp,2)} + ${fmt(storageKwp,2)} = <b>${fmt(totalKwp,2)} kWp</b></div>`;
+    }
+    elKwpFormula.innerHTML = formulaHtml;
 
-    return { dayTotal, nightTotal };
+    elSuggestedKwp.innerHTML = fmt(totalKwp, 2) + ' <span class="text-lg font-medium">kWp</span>';
+
+    if (storageKwp > 0){
+      elSuggestedKwpNote.textContent = `Gồm ${fmt(loadKwp,2)} kWp tải + ${fmt(storageKwp,2)} kWp lưu trữ`;
+      elSuggestedKwpNote.classList.remove('hidden');
+    } else {
+      elSuggestedKwpNote.classList.add('hidden');
+    }
+
+    return { dayTotal, nightTotal, loadKwp, storageKwp, totalKwp };
   }
 
   // ===================== BIỂU ĐỒ 24H (Chart.js) =====================
@@ -479,7 +552,10 @@
         monthlyKwh: state.monthlyKwh,
         psh: state.psh,
         profile: elProfile.value,
-        percents: state.percents
+        percents: state.percents,
+        storageEnabled: state.storageEnabled,
+        storagePreset: state.storagePreset,
+        storageCustom: state.storageCustom
       }));
       if (elSaveIndicator){
         elSaveIndicator.textContent = 'Đã lưu trên trình duyệt';
@@ -602,6 +678,28 @@
     elRatioCustom.value = fmt(clamped, 1);
   });
 
+  // ----- Lưu trữ (BESS) -----
+  elStorageEnable.addEventListener('change', () => {
+    state.storageEnabled = elStorageEnable.checked;
+    elStorageOptionsWrap.classList.toggle('hidden', !state.storageEnabled);
+    elStorageHint.classList.toggle('hidden', !state.storageEnabled);
+    recalcAll();
+  });
+
+  elStoragePreset.addEventListener('change', () => {
+    state.storagePreset = elStoragePreset.value;
+    elStorageCustomWrap.classList.toggle('hidden', state.storagePreset !== 'custom');
+    recalcAll();
+  });
+
+  elStorageCustom.addEventListener('input', () => {
+    state.storageCustom = parseNum(elStorageCustom.value);
+    if (state.storagePreset === 'custom') recalcAll();
+  });
+  elStorageCustom.addEventListener('focusout', () => {
+    elStorageCustom.value = fmt(Math.max(0, state.storageCustom), 2);
+  });
+
   // Nút "Khôi phục mặc định" -> xóa dữ liệu đã lưu trên trình duyệt và tải lại trang
   elBtnReset.addEventListener('click', () => {
     const ok = confirm('Xóa toàn bộ dữ liệu đã lưu trên trình duyệt này và khôi phục về mẫu mặc định?');
@@ -619,12 +717,23 @@
       state.psh = typeof saved.psh === 'number' ? saved.psh : state.psh;
       state.percents = saved.percents.slice();
       elProfile.value = PROFILES.hasOwnProperty(saved.profile) ? saved.profile : 'custom';
+      state.storageEnabled = !!saved.storageEnabled;
+      state.storagePreset = typeof saved.storagePreset === 'string' ? saved.storagePreset : state.storagePreset;
+      state.storageCustom = typeof saved.storageCustom === 'number' ? saved.storageCustom : state.storageCustom;
     } else {
       elProfile.value = 'office';
     }
 
     elMonthlyKwh.value = fmt(state.monthlyKwh, 0);
     elPsh.value = fmt(state.psh, 1);
+
+    elStorageEnable.checked = state.storageEnabled;
+    elStorageOptionsWrap.classList.toggle('hidden', !state.storageEnabled);
+    elStorageHint.classList.toggle('hidden', !state.storageEnabled);
+    elStoragePreset.value = ['5','14','16'].includes(state.storagePreset) ? state.storagePreset : 'custom';
+    elStorageCustomWrap.classList.toggle('hidden', elStoragePreset.value !== 'custom');
+    elStorageCustom.value = fmt(state.storageCustom, 2);
+
     buildTable();
     buildChart();
     recalcAll();
