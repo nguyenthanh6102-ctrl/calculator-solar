@@ -145,26 +145,26 @@
     <div class="mt-4 pt-4 border-t border-[var(--border)]">
       <label class="flex items-center gap-2.5 cursor-pointer select-none w-fit">
         <input id="inputStorageEnable" type="checkbox" class="w-4 h-4 rounded border-[var(--border)] accent-[var(--batt)]">
-        <span class="text-sm font-medium">Bổ sung công suất lưu trữ (pin lưu trữ / BESS)</span>
+        <span class="text-sm font-medium">Bổ sung dung lượng lưu trữ (pin lưu trữ / BESS)</span>
       </label>
 
       <div id="storageOptionsWrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
         <div>
-          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Công suất lưu trữ</label>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Dung lượng lưu trữ (kWh)</label>
           <select id="inputStoragePreset" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
-            <option value="5">5 kWp</option>
-            <option value="14">14 kWp</option>
-            <option value="16">16 kWp</option>
+            <option value="5">5 kWh</option>
+            <option value="14">14 kWh</option>
+            <option value="16">16 kWh</option>
             <option value="custom">Tùy chỉnh&hellip;</option>
           </select>
         </div>
         <div id="storageCustomWrap" class="hidden">
-          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Công suất lưu trữ tùy chỉnh (kWp)</label>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Dung lượng lưu trữ tùy chỉnh (kWh)</label>
           <input id="inputStorageCustom" type="text" inputmode="decimal" value="5"
             class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
         </div>
       </div>
-      <p id="storageHint" class="hidden text-xs text-[var(--muted)] mt-2">Công suất này được cộng thẳng vào công suất PV gợi ý bên dưới (mục 3), để hệ thống vừa đủ tải vừa sạc pin lưu trữ.</p>
+      <p id="storageHint" class="hidden text-xs text-[var(--muted)] mt-2">Dung lượng pin được quy đổi thành công suất PV cần bổ sung = dung lượng ÷ PSH, để pin sạc đầy trong đúng khung giờ nắng mà PV vẫn đủ phục vụ tải.</p>
     </div>
   </section>
 
@@ -319,8 +319,10 @@
     return dailyKwh() * state.percents[h] / 100;
   }
 
-  // Công suất lưu trữ đang chọn (kWp) — cộng thẳng vào công suất PV gợi ý
-  function getStorageKwp(){
+  // Dung lượng lưu trữ đang chọn (kWh) — sẽ được quy đổi ra kWp cần bổ sung
+  // bằng cách chia cho PSH (chứ KHÔNG cộng thẳng kWh vào kWp), vì PV chỉ có
+  // đúng khung giờ nắng (PSH) để vừa gánh tải vừa sạc đầy pin trong ngày.
+  function getStorageCapacityKwh(){
     if (!state.storageEnabled) return 0;
     if (state.storagePreset === 'custom'){
       return Math.max(0, state.storageCustom);
@@ -472,7 +474,10 @@
     // Công thức gợi ý công suất cho tải: kWp = kWh ban ngày / PSH / 0.8 (hệ số hiệu suất hệ thống)
     const psh = state.psh > 0 ? state.psh : 0.0001;
     const loadKwp = dayTotal / psh / 0.8;
-    const storageKwp = getStorageKwp();
+    const storageCapacity = getStorageCapacityKwh();
+    // Dung lượng pin (kWh) chỉ có đúng PSH giờ nắng để sạc đầy trong ngày,
+    // nên công suất PV cần bổ sung riêng cho việc sạc = dung lượng ÷ PSH.
+    const storageKwp = storageCapacity > 0 ? storageCapacity / psh : 0;
     const totalKwp = loadKwp + storageKwp;
 
     elDayTotal.textContent   = fmt(dayTotal, 1)   + ' kWh';
@@ -486,7 +491,7 @@
     // Hiển thị công thức từng bước để dễ hình dung, thay số thực tế vào công thức
     let formulaHtml = `<div>PV cho tải = (${fmt(dayTotal,1)} kWh ÷ ${fmt(psh,1)} h) ÷ 0.8 = <b>${fmt(loadKwp,2)} kWp</b></div>`;
     if (storageKwp > 0){
-      formulaHtml += `<div>+ Công suất lưu trữ bổ sung = <b>${fmt(storageKwp,2)} kWp</b></div>`;
+      formulaHtml += `<div>PV sạc lưu trữ = ${fmt(storageCapacity,1)} kWh ÷ ${fmt(psh,1)} h = <b>${fmt(storageKwp,2)} kWp</b></div>`;
       formulaHtml += `<div class="pt-0.5">Tổng đề xuất = ${fmt(loadKwp,2)} + ${fmt(storageKwp,2)} = <b>${fmt(totalKwp,2)} kWp</b></div>`;
     }
     elKwpFormula.innerHTML = formulaHtml;
@@ -494,7 +499,7 @@
     elSuggestedKwp.innerHTML = fmt(totalKwp, 2) + ' <span class="text-lg font-medium">kWp</span>';
 
     if (storageKwp > 0){
-      elSuggestedKwpNote.textContent = `Gồm ${fmt(loadKwp,2)} kWp tải + ${fmt(storageKwp,2)} kWp lưu trữ`;
+      elSuggestedKwpNote.textContent = `Gồm ${fmt(loadKwp,2)} kWp tải + ${fmt(storageKwp,2)} kWp sạc ${fmt(storageCapacity,1)} kWh lưu trữ`;
       elSuggestedKwpNote.classList.remove('hidden');
     } else {
       elSuggestedKwpNote.classList.add('hidden');
