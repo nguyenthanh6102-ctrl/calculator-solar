@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Phân bổ Tải & Công suất Điện Mặt Trời</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F5F6F8;
+    --surface:#FFFFFF;
+    --border:#E2E5EA;
+    --text:#101828;
+    --muted:#667085;
+    --day:#F59E0B;
+    --day-deep:#B45309;
+    --day-tint:#FEF3C7;
+    --day-row:#FFFBEB;
+    --night:#4F46E5;
+    --night-deep:#312E81;
+    --night-tint:#E0E7FF;
+    --night-row:#F5F5FF;
+    --danger:#DC2626;
+    --danger-tint:#FEE2E2;
+    --success:#16A34A;
+    --success-tint:#DCFCE7;
+    --batt:#0D9488;
+    --batt-deep:#0F766E;
+    --batt-tint:#CCFBF1;
+  }
+  *{box-sizing:border-box;}
+  html,body{background:var(--bg);color:var(--text);}
+  body{font-family:'Inter',system-ui,sans-serif; -webkit-font-smoothing:antialiased;}
+  .font-display{font-family:'Space Grotesk',sans-serif;}
+  .font-mono{font-family:'JetBrains Mono',monospace;}
+
+  /* Bảng 24h */
+  .hour-table thead th{position:sticky; top:0; z-index:10; background:var(--surface);}
+  .hour-table tbody tr.row-day{background:var(--day-row);}
+  .hour-table tbody tr.row-night{background:var(--night-row);}
+  .hour-table tbody tr td{border-bottom:1px solid var(--border);}
+  .hour-table tbody tr.row-day td:first-child{border-left:3px solid var(--day);}
+  .hour-table tbody tr.row-night td:first-child{border-left:3px solid var(--night);}
+  .cell-input{
+    width:100%; background:transparent; border:1px solid transparent; border-radius:6px;
+    padding:6px 8px; font-family:'JetBrains Mono',monospace; font-size:13px; text-align:right;
+    color:var(--text); transition:background .12s, border-color .12s;
+  }
+  .cell-input:hover{background:rgba(0,0,0,0.03);}
+  .cell-input:focus{outline:none; background:#fff; border-color:var(--night); box-shadow:0 0 0 3px rgba(79,70,229,0.12);}
+  .scroll-shadow{box-shadow: inset 0 -8px 8px -8px rgba(16,24,40,0.06);}
+
+  input.field:focus, select.field:focus{
+    outline:none; border-color:var(--night); box-shadow:0 0 0 3px rgba(79,70,229,0.12);
+  }
+
+  /* Thanh tỉ lệ Ngày/Đêm - phần tử signature */
+  .ratio-track{height:16px; border-radius:999px; overflow:hidden; display:flex; width:100%; background:var(--border);}
+  .ratio-day-seg{background:linear-gradient(90deg, var(--day), #FBBF24); transition:width .35s ease;}
+  .ratio-night-seg{background:linear-gradient(90deg, #6366F1, var(--night-deep)); transition:width .35s ease;}
+
+  ::-webkit-scrollbar{width:8px; height:8px;}
+  ::-webkit-scrollbar-thumb{background:#D0D5DD; border-radius:999px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+</style>
+</head>
+<body class="min-h-screen">
+
+<div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+
+  <!-- ===== HEADER ===== -->
+  <header class="flex items-start justify-between gap-4 mb-6 sm:mb-8">
+    <div>
+      <div class="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-[var(--muted)] mb-1">
+        <span class="w-2 h-2 rounded-full bg-[var(--day)]"></span> GP Solar &middot; Công cụ thiết kế
+      </div>
+      <h1 class="font-display text-2xl sm:text-3xl font-bold tracking-tight">Phân bổ Tải & Công suất Điện Mặt Trời</h1>
+      <p class="text-sm text-[var(--muted)] mt-1 max-w-xl">Nhập biểu đồ phụ tải 24 giờ để bám sát nhu cầu tiêu thụ ban ngày và gợi ý công suất hệ thống hòa lưới tối ưu.</p>
+    </div>
+    <svg width="72" height="40" viewBox="0 0 72 40" class="hidden sm:block flex-shrink-0 mt-1" fill="none">
+      <path d="M2 34 C 20 4, 52 4, 70 34" stroke="#D0D5DD" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <circle cx="20" cy="15.2" r="5" fill="var(--day)"/>
+      <circle cx="58" cy="27.5" r="4" fill="var(--night)"/>
+    </svg>
+  </header>
+
+  <!-- ===== INPUT PANEL ===== -->
+  <section class="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 mb-6 shadow-sm">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-display font-semibold text-base">1&nbsp;&middot;&nbsp;Thông số đầu vào</h2>
+      <div class="flex items-center gap-3">
+        <span id="saveIndicator" class="text-[11px] font-mono text-[var(--muted)] hidden sm:inline">Đã lưu trên trình duyệt</span>
+        <button id="btnResetData" type="button" class="text-[11px] font-medium text-[var(--muted)] hover:text-[var(--danger)] border border-[var(--border)] rounded-lg px-2.5 py-1 transition-colors">↺ Khôi phục mặc định</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div>
+        <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Tổng điện tiêu thụ / tháng (kWh)</label>
+        <input id="inputMonthlyKwh" type="text" inputmode="decimal" value="900"
+          class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Số giờ nắng đỉnh — PSH (h)</label>
+        <input id="inputPsh" type="text" inputmode="decimal" value="4.0"
+          class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Mẫu khách hàng</label>
+        <select id="inputProfile" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
+          <option value="office">Văn phòng (8h - 17h)</option>
+          <option value="household">Hộ gia đình tiêu chuẩn</option>
+          <option value="manu">Sản xuất ca ngày</option>
+          <option value="custom">Tùy chỉnh</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- ===== NHẬP THEO TIỀN ĐIỆN (khi không biết kWh) ===== -->
+    <div class="mt-4 pt-4 border-t border-[var(--border)]">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Cách nhập mức tiêu thụ</label>
+          <select id="inputBillMode" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
+            <option value="kwh">Nhập số kWh / tháng</option>
+            <option value="tier">Nhập tiền điện — hộ gia đình (bậc thang EVN)</option>
+            <option value="flat">Nhập tiền điện — giá cố định (đ/kWh)</option>
+          </select>
+        </div>
+        <div id="billWrap">
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Tiền điện / tháng (đ, đã gồm VAT) — nếu chưa biết kWh</label>
+          <input id="inputBillVnd" type="text" inputmode="decimal" value="" placeholder="VD: 2.500.000"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+        <div id="flatPriceWrap" class="hidden">
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Đơn giá (đ/kWh, chưa VAT)</label>
+          <input id="inputFlatPrice" type="text" inputmode="decimal" value="2.000"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+        <div id="vatWrap" class="hidden">
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">VAT (%)</label>
+          <input id="inputVat" type="text" inputmode="decimal" value="8"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+      </div>
+      <p id="billInfo" class="hidden text-xs font-mono text-[var(--day-deep)] bg-[var(--day-tint)] rounded-lg px-3 py-2 mt-3"></p>
+      <p id="billHint" class="hidden text-xs text-[var(--muted)] mt-2">Biểu giá bậc thang đặt sẵn là mức tham khảo (đ/kWh, chưa VAT): 1.984 · 2.050 · 2.380 · 2.998 · 3.350 · 3.460. Cần đối chiếu với biểu giá EVN đang áp dụng và hóa đơn thực tế. Ô kWh bên trên được tính tự động từ tiền điện.</p>
+    </div>
+
+    <div class="mt-4 pt-4 border-t border-[var(--border)] flex flex-col sm:flex-row sm:items-end gap-3">
+      <div class="flex-1">
+        <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Ép tỉ lệ Ngày/Đêm tổng (khỏi cần sửa từng giờ)</label>
+        <select id="inputRatioPreset" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
+          <option value="keep">Giữ theo số liệu hiện tại</option>
+          <option value="80-20">Ngày 80% &middot; Đêm 20%</option>
+          <option value="70-30">Ngày 70% &middot; Đêm 30%</option>
+          <option value="60-40">Ngày 60% &middot; Đêm 40%</option>
+          <option value="50-50">Ngày 50% &middot; Đêm 50%</option>
+          <option value="40-60">Ngày 40% &middot; Đêm 60%</option>
+          <option value="30-70">Ngày 30% &middot; Đêm 70%</option>
+          <option value="20-80">Ngày 20% &middot; Đêm 80%</option>
+          <option value="custom">Tùy chỉnh %&hellip;</option>
+        </select>
+      </div>
+      <div id="customRatioWrap" class="hidden sm:w-36">
+        <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Ngày (%)</label>
+        <input id="inputRatioCustom" type="text" inputmode="decimal" value="50"
+          class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+      </div>
+    </div>
+    <p class="text-xs text-[var(--muted)] mt-2">Chọn tỉ lệ Ngày/Đêm mong muốn — công cụ sẽ tự co giãn % của từng giờ theo đúng hình dạng đang có (giờ nào đang cao vẫn cao hơn), chỉ đổi tổng tỉ trọng Ngày/Đêm. Không cần sửa tay từng ô trong bảng.</p>
+
+    <!-- ===== LƯU TRỮ (BESS) ===== -->
+    <div class="mt-4 pt-4 border-t border-[var(--border)]">
+      <label class="flex items-center gap-2.5 cursor-pointer select-none w-fit">
+        <input id="inputStorageEnable" type="checkbox" class="w-4 h-4 rounded border-[var(--border)] accent-[var(--batt)]">
+        <span class="text-sm font-medium">Bổ sung dung lượng lưu trữ (pin lưu trữ / BESS)</span>
+      </label>
+
+      <div id="storageOptionsWrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Dung lượng lưu trữ (kWh)</label>
+          <select id="inputStoragePreset" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
+            <option value="5">5 kWh</option>
+            <option value="14">14 kWh</option>
+            <option value="16">16 kWh</option>
+            <option value="custom">Tùy chỉnh&hellip;</option>
+          </select>
+        </div>
+        <div id="storageCustomWrap" class="hidden">
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Dung lượng lưu trữ tùy chỉnh (kWh)</label>
+          <input id="inputStorageCustom" type="text" inputmode="decimal" value="5"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+      </div>
+      <p id="storageHint" class="hidden text-xs text-[var(--muted)] mt-2">PV bổ sung để sạc pin = (dung lượng × DoD ÷ hiệu suất sạc) ÷ PSH ÷ PR, để pin sạc đầy trong khung giờ nắng mà PV vẫn đủ phục vụ tải.</p>
+      <div id="storageSuggestWrap" class="mt-3 flex flex-wrap items-center gap-3 text-xs">
+        <span id="storageSuggest" class="font-mono text-[var(--batt-deep)] bg-[var(--batt-tint)] rounded-lg px-2.5 py-1.5"></span>
+        <button id="btnApplySuggest" type="button" class="font-medium text-[var(--batt-deep)] border border-[var(--batt)] rounded-lg px-2.5 py-1 hover:bg-[var(--batt-tint)] transition-colors">Dùng gợi ý này</button>
+      </div>
+    </div>
+
+    <!-- ===== HỆ SỐ KỸ THUẬT & MÔ PHỎNG ===== -->
+    <div class="mt-4 pt-4 border-t border-[var(--border)]">
+      <h3 class="text-sm font-medium mb-3">Hệ số kỹ thuật &amp; mô phỏng</h3>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Hiệu suất hệ thống PR</label>
+          <input id="inputPr" type="text" inputmode="decimal" value="0,80"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Hiệu suất vòng sạc-xả pin (%)</label>
+          <input id="inputBattEff" type="text" inputmode="decimal" value="92"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Độ sâu xả DoD (%)</label>
+          <input id="inputDod" type="text" inputmode="decimal" value="90"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Vùng nắng (PSH 12 tháng)</label>
+          <select id="inputRegion" class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 text-sm bg-white">
+            <option value="manual">Nhập tay (PSH cố định)</option>
+            <option value="bac">Miền Bắc (Hà Nội)</option>
+            <option value="trung">Miền Trung (Đà Nẵng)</option>
+            <option value="nam">Miền Nam (TP.HCM)</option>
+          </select>
+        </div>
+        <div class="col-span-2 sm:col-span-2">
+          <label class="block text-xs font-medium text-[var(--muted)] mb-1.5">Công suất PV mô phỏng (kWp) — để trống = dùng mức đề xuất</label>
+          <input id="inputKwpOverride" type="text" inputmode="decimal" value="" placeholder="Tự động"
+            class="field w-full border border-[var(--border)] rounded-lg px-3 py-2.5 font-mono text-sm bg-white">
+        </div>
+      </div>
+      <p class="text-xs text-[var(--muted)] mt-2">PSH theo vùng là số liệu ước lượng tham khảo; nên thay bằng số liệu PVGIS / Global Solar Atlas của đúng địa điểm. Chọn vùng sẽ tự điền PSH trung bình năm vào ô PSH ở trên.</p>
+    </div>
+  </section>
+
+  <div class="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
+
+    <!-- ===== BẢNG 24H ===== -->
+    <section class="lg:col-span-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display font-semibold text-base">2&nbsp;&middot;&nbsp;Bảng phân bổ tải 24 giờ</h2>
+        <div class="flex items-center gap-3 text-[11px] font-mono text-[var(--muted)]">
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[var(--day)] inline-block"></span>Ngày</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[var(--night)] inline-block"></span>Đêm</span>
+        </div>
+      </div>
+
+      <!-- Banner validate tổng % -->
+      <div id="validationBanner" class="text-sm font-medium rounded-lg px-3 py-2 mb-3 flex items-center justify-between font-mono"></div>
+
+      <div class="border border-[var(--border)] rounded-xl overflow-hidden">
+        <div class="max-h-[480px] overflow-y-auto scroll-shadow">
+          <table class="hour-table w-full text-sm border-collapse">
+            <thead>
+              <tr class="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
+                <th class="px-3 py-2.5 font-medium">Khung giờ</th>
+                <th class="px-3 py-2.5 font-medium text-right">Tỉ lệ %</th>
+                <th class="px-3 py-2.5 font-medium text-right">Điện năng (kWh)</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody"><!-- filled by JS --></tbody>
+          </table>
+        </div>
+      </div>
+      <p class="text-xs text-[var(--muted)] mt-3">Sửa trực tiếp % hoặc kWh của từng giờ — hai cột luôn tự đồng bộ theo nhau. Chỉnh sửa thủ công sẽ tự chuyển mẫu sang "Tùy chỉnh". Dữ liệu tự động lưu trên trình duyệt này, mở lại file vẫn còn.</p>
+    </section>
+
+    <!-- ===== TỔNG KẾT ===== -->
+    <section class="lg:col-span-2 flex flex-col gap-4">
+      <div class="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-sm">
+        <h2 class="font-display font-semibold text-base mb-4">3&nbsp;&middot;&nbsp;Tổng kết Ngày / Đêm</h2>
+
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="rounded-xl p-3.5" style="background:var(--day-tint);">
+            <div class="text-[11px] font-medium text-[var(--day-deep)] mb-1">Ban ngày (6h–17h)</div>
+            <div id="dayTotalKwh" class="font-mono font-semibold text-lg text-[var(--day-deep)]">0 kWh</div>
+          </div>
+          <div class="rounded-xl p-3.5" style="background:var(--night-tint);">
+            <div class="text-[11px] font-medium text-[var(--night-deep)] mb-1">Ban đêm (18h–5h)</div>
+            <div id="nightTotalKwh" class="font-mono font-semibold text-lg text-[var(--night-deep)]">0 kWh</div>
+          </div>
+        </div>
+
+        <div class="mb-1 flex items-center justify-between text-xs font-mono">
+          <span id="dayRatioLabel" class="text-[var(--day-deep)] font-semibold">Ngày 0%</span>
+          <span id="nightRatioLabel" class="text-[var(--night-deep)] font-semibold">Đêm 0%</span>
+        </div>
+        <div class="ratio-track mb-5">
+          <div id="dayRatioSeg" class="ratio-day-seg" style="width:0%"></div>
+          <div id="nightRatioSeg" class="ratio-night-seg" style="width:0%"></div>
+        </div>
+
+        <div class="rounded-xl p-4 sm:p-5 text-white" style="background:linear-gradient(135deg, var(--day), #D97706);">
+          <div class="text-[11px] font-medium text-amber-50/90 mb-2">Gợi ý công suất hệ thống hòa lưới</div>
+
+          <div id="kwpFormula" class="font-mono text-[11px] sm:text-[12px] text-amber-50/95 leading-relaxed space-y-1 mb-3">
+            <!-- filled by JS -->
+          </div>
+
+          <div class="pt-3 border-t border-white/25 flex items-end justify-between gap-2">
+            <div id="suggestedKwp" class="font-display font-bold text-4xl leading-tight">0.00 <span class="text-lg font-medium">kWp</span></div>
+            <div id="suggestedKwpNote" class="hidden text-[11px] font-mono text-amber-50/90 text-right pb-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== BIỂU ĐỒ ===== -->
+  <section class="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-sm mb-6">
+    <div class="flex items-center justify-between flex-wrap gap-2 mb-4">
+      <h2 class="font-display font-semibold text-base">4&nbsp;&middot;&nbsp;Mô phỏng PV &ndash; tải &ndash; pin theo giờ</h2>
+      <span id="simKwpUsed" class="text-[11px] font-mono text-[var(--muted)]"></span>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
+      <div class="rounded-xl p-3" style="background:var(--day-tint);"><div class="text-[11px] text-[var(--day-deep)]">PV phát / ngày</div><div id="simPv" class="font-mono font-semibold text-[var(--day-deep)]">0</div></div>
+      <div class="rounded-xl p-3" style="background:var(--success-tint);"><div class="text-[11px] text-[var(--success)]">Tự dùng (PV)</div><div id="simSelfCons" class="font-mono font-semibold text-[var(--success)]">0%</div></div>
+      <div class="rounded-xl p-3" style="background:var(--success-tint);"><div class="text-[11px] text-[var(--success)]">Tự cung (tải)</div><div id="simSelfSuff" class="font-mono font-semibold text-[var(--success)]">0%</div></div>
+      <div class="rounded-xl p-3" style="background:var(--night-tint);"><div class="text-[11px] text-[var(--night-deep)]">Mua từ lưới</div><div id="simGrid" class="font-mono font-semibold text-[var(--night-deep)]">0</div></div>
+      <div class="rounded-xl p-3" style="background:var(--batt-tint);"><div class="text-[11px] text-[var(--batt-deep)]">Pin xả cho tải</div><div id="simBatt" class="font-mono font-semibold text-[var(--batt-deep)]">0</div></div>
+      <div class="rounded-xl p-3" style="background:var(--danger-tint);"><div class="text-[11px] text-[var(--danger)]">PV dư (cắt / phát lưới)</div><div id="simSurplus" class="font-mono font-semibold text-[var(--danger)]">0</div></div>
+    </div>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-[var(--muted)] mb-2">
+      <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#F59E0B"></span>Tải ngày</span>
+      <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#4F46E5"></span>Tải đêm</span>
+      <span class="flex items-center gap-1"><span class="w-4 h-0.5" style="background:#16A34A"></span>PV phát</span>
+      <span class="flex items-center gap-1"><span class="w-4 h-0.5" style="background:#DC2626"></span>Mua từ lưới</span>
+      <span class="flex items-center gap-1"><span class="w-4 h-0.5" style="background:#0D9488"></span>Điện năng trong pin</span>
+    </div>
+    <div class="relative" style="height:300px;">
+      <canvas id="loadChart"></canvas>
+    </div>
+    <p class="text-xs text-[var(--muted)] mt-3">Mô phỏng 24 giờ ngày điển hình: PV phát theo đường cong hình chuông 6h&ndash;18h với tổng = kWp × PSH × PR. Ưu tiên PV cấp trực tiếp cho tải, phần dư sạc pin, thiếu thì pin xả rồi mới mua lưới. Chưa tính giới hạn công suất sạc/xả và biến động thời tiết.</p>
+  </section>
+
+  <!-- ===== BẢNG 12 THÁNG ===== -->
+  <section class="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-sm mb-6">
+    <h2 class="font-display font-semibold text-base mb-1">5&nbsp;&middot;&nbsp;Sản lượng &amp; tự dùng theo tháng</h2>
+    <p id="annualNote" class="text-xs text-[var(--muted)] mb-3"></p>
+    <div class="overflow-x-auto border border-[var(--border)] rounded-xl">
+      <table class="w-full text-sm border-collapse">
+        <thead>
+          <tr class="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
+            <th class="px-3 py-2.5 font-medium">Tháng</th>
+            <th class="px-3 py-2.5 font-medium text-right">PSH</th>
+            <th class="px-3 py-2.5 font-medium text-right">PV phát (kWh)</th>
+            <th class="px-3 py-2.5 font-medium w-40">&nbsp;</th>
+            <th class="px-3 py-2.5 font-medium text-right">Tự dùng</th>
+            <th class="px-3 py-2.5 font-medium text-right">Tự cung</th>
+            <th class="px-3 py-2.5 font-medium text-right">Mua lưới (kWh)</th>
+          </tr>
+        </thead>
+        <tbody id="annualBody" class="font-mono text-[13px]"></tbody>
+        <tfoot id="annualFoot" class="font-mono text-[13px] font-semibold"></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <footer class="text-center text-xs text-[var(--muted)] pb-4">
+    Công cụ tính toán tham khảo &middot; Kết quả mang tính chất sơ bộ, cần đối chiếu với hồ sơ thiết kế và khảo sát thực tế trước khi thi công.
+  </footer>
+</div>
+
+<script>
+(function(){
+  // ===================== DỮ LIỆU MẪU KHÁCH HÀNG =====================
+  // Mỗi mẫu là mảng 24 phần tử (giờ 0 -> 23), tổng luôn = 100%
+  const PROFILES = {
+    office:    [1.5,1.5,1.5,1.5,1.5,2.0,1.8,3.6,8.09,8.54,8.54,8.09,5.39,8.09,8.54,8.09,6.74,4.49,2.5,2.0,1.5,1.5,1.5,1.5],
+    household: [1.04,0.73,0.52,0.52,0.52,0.84,1.57,2.61,2.09,1.88,2.61,6.78,8.35,6.26,2.61,2.61,3.13,4.18,8.35,10.44,11.48,10.96,7.31,2.61],
+    manu:      [0.54,0.54,0.54,0.54,0.54,0.54,0.54,8.45,8.45,8.45,8.45,8.45,8.45,8.45,8.45,8.45,8.45,8.45,0.54,0.54,0.54,0.54,0.54,0.57],
+    custom:    [4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.17,4.09]
+  };
+
+  const DAY_HOURS   = [6,7,8,9,10,11,12,13,14,15,16,17];
+  const NIGHT_HOURS = [18,19,20,21,22,23,0,1,2,3,4,5];
+  const dayHourSet  = new Set(DAY_HOURS);
+  const STORAGE_KEY = 'gpsolar_phanbo_tai_v1';
+
+  // ===================== STATE =====================
+  const state = {
+    monthlyKwh: 900,
+    psh: 4.0,
+    percents: PROFILES.office.slice(), // nguồn dữ liệu gốc — luôn tính kWh từ đây
+    storageEnabled: false,
+    storagePreset: '5',
+    storageCustom: 5,
+    pr: 0.8,            // hiệu suất hệ thống
+    battEffPct: 92,     // hiệu suất vòng sạc-xả (%)
+    dodPct: 90,         // độ sâu xả (%)
+    region: 'manual',
+    kwpOverride: 0,     // 0 = dùng mức đề xuất
+    billMode: 'kwh',    // 'kwh' | 'tier' | 'flat'
+    billVnd: 0,
+    flatPrice: 2000,
+    vatPct: 8
+  };
+
+  // Biểu giá bán lẻ điện sinh hoạt bậc thang (đ/kWh, chưa VAT) — tham khảo, cần đối chiếu EVN hiện hành
+  const TIERS = [[50,1984],[50,2050],[100,2380],[100,2998],[100,3350],[Infinity,3460]];
+
+  // PSH ước lượng theo tháng (tham khảo, nên thay bằng PVGIS / Global Solar Atlas)
+  const REGIONS = {
+    manual: null,
+    bac:   [2.3,2.2,2.5,3.5,4.9,4.8,4.9,4.6,4.4,3.9,3.3,2.9],
+    trung: [3.3,3.8,4.6,5.2,5.4,5.3,5.3,5.0,4.4,3.7,3.1,2.9],
+    nam:   [5.0,5.4,5.5,5.3,4.7,4.4,4.4,4.3,4.2,4.1,4.4,4.7]
+  };
+  const MONTH_DAYS = [31,28,31,30,31,30,31,31,30,31,30,31];
+
+  // ===================== DOM REFS =====================
+  const elMonthlyKwh   = document.getElementById('inputMonthlyKwh');
+  const elPsh           = document.getElementById('inputPsh');
+  const elProfile        = document.getElementById('inputProfile');
+  const elTableBody      = document.getElementById('tableBody');
+  const elValidation     = document.getElementById('validationBanner');
+  const elDayTotal        = document.getElementById('dayTotalKwh');
+  const elNightTotal      = document.getElementById('nightTotalKwh');
+  const elDayRatioLabel   = document.getElementById('dayRatioLabel');
+  const elNightRatioLabel = document.getElementById('nightRatioLabel');
+  const elDayRatioSeg     = document.getElementById('dayRatioSeg');
+  const elNightRatioSeg   = document.getElementById('nightRatioSeg');
+  const elSuggestedKwp    = document.getElementById('suggestedKwp');
+  const elSuggestedKwpNote= document.getElementById('suggestedKwpNote');
+  const elKwpFormula      = document.getElementById('kwpFormula');
+  const elSaveIndicator   = document.getElementById('saveIndicator');
+  const elBtnReset        = document.getElementById('btnResetData');
+  const elRatioPreset     = document.getElementById('inputRatioPreset');
+  const elRatioCustom     = document.getElementById('inputRatioCustom');
+  const elCustomRatioWrap = document.getElementById('customRatioWrap');
+  const elStorageEnable   = document.getElementById('inputStorageEnable');
+  const elStorageOptionsWrap = document.getElementById('storageOptionsWrap');
+  const elStoragePreset   = document.getElementById('inputStoragePreset');
+  const elStorageCustomWrap = document.getElementById('storageCustomWrap');
+  const elStorageCustom   = document.getElementById('inputStorageCustom');
+  const elStorageHint     = document.getElementById('storageHint');
+  const elStorageSuggest  = document.getElementById('storageSuggest');
+  const elStorageSuggestWrap = document.getElementById('storageSuggestWrap');
+  const elBtnApplySuggest = document.getElementById('btnApplySuggest');
+  const elPr              = document.getElementById('inputPr');
+  const elBattEff         = document.getElementById('inputBattEff');
+  const elDod             = document.getElementById('inputDod');
+  const elRegion          = document.getElementById('inputRegion');
+  const elKwpOverride     = document.getElementById('inputKwpOverride');
+  const elSimKwpUsed      = document.getElementById('simKwpUsed');
+  const elAnnualBody      = document.getElementById('annualBody');
+  const elAnnualFoot      = document.getElementById('annualFoot');
+  const elAnnualNote      = document.getElementById('annualNote');
+  const elBillMode   = document.getElementById('inputBillMode');
+  const elBillVnd    = document.getElementById('inputBillVnd');
+  const elFlatPrice  = document.getElementById('inputFlatPrice');
+  const elVat        = document.getElementById('inputVat');
+  const elBillWrap   = document.getElementById('billWrap');
+  const elFlatWrap   = document.getElementById('flatPriceWrap');
+  const elVatWrap    = document.getElementById('vatWrap');
+  const elBillInfo   = document.getElementById('billInfo');
+  const elBillHint   = document.getElementById('billHint');
+  let suggestedStorageKwh = 0;
+
+  // ===================== HÀM TÍNH TOÁN =====================
+
+  // Điện tiêu thụ trung bình / ngày, quy đổi từ điện tháng (chia 30 ngày)
+  function dailyKwh(){
+    return state.monthlyKwh / 30;
+  }
+
+  // kWh của 1 giờ = (điện/ngày) * % giờ đó / 100
+  function hourKwh(h){
+    return dailyKwh() * state.percents[h] / 100;
+  }
+
+  // Dung lượng lưu trữ đang chọn (kWh) — sẽ được quy đổi ra kWp cần bổ sung
+  // bằng cách chia cho PSH (chứ KHÔNG cộng thẳng kWh vào kWp), vì PV chỉ có
+  // đúng khung giờ nắng (PSH) để vừa gánh tải vừa sạc đầy pin trong ngày.
+  function getStorageCapacityKwh(){
+    if (!state.storageEnabled) return 0;
+    if (state.storagePreset === 'custom'){
+      return Math.max(0, state.storageCustom);
+    }
+    return Number(state.storagePreset) || 0;
+  }
+
+  function fmt(n, digits){
+    if (!isFinite(n)) return '0';
+    return n.toLocaleString('vi-VN', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  }
+
+  // Đổi mẫu đang chọn sang "Tùy chỉnh" khi người dùng tự sửa 1 ô
+  function markAsCustom(){
+    if (elProfile.value !== 'custom') elProfile.value = 'custom';
+  }
+
+  // Co giãn % của 24 giờ để đạt đúng tổng tỉ lệ Ngày/Đêm mong muốn,
+  // nhưng vẫn giữ nguyên "hình dạng" tương quan giữa các giờ trong cùng
+  // khung Ngày (hoặc cùng khung Đêm) — chỉ nhân mỗi giờ với 1 hệ số co giãn.
+  // Nhờ vậy không cần sửa tay từng ô trong bảng 24h.
+  function applyDayNightRatio(dayTargetPct){
+    dayTargetPct = Math.min(100, Math.max(0, dayTargetPct));
+    const nightTargetPct = 100 - dayTargetPct;
+
+    const currentDayTotal   = DAY_HOURS.reduce((s,h)=> s + state.percents[h], 0);
+    const currentNightTotal = NIGHT_HOURS.reduce((s,h)=> s + state.percents[h], 0);
+
+    if (currentDayTotal > 0){
+      const factor = dayTargetPct / currentDayTotal;
+      DAY_HOURS.forEach(h => { state.percents[h] = state.percents[h] * factor; });
+    } else {
+      const even = dayTargetPct / DAY_HOURS.length;
+      DAY_HOURS.forEach(h => { state.percents[h] = even; });
+    }
+
+    if (currentNightTotal > 0){
+      const factor = nightTargetPct / currentNightTotal;
+      NIGHT_HOURS.forEach(h => { state.percents[h] = state.percents[h] * factor; });
+    } else {
+      const even = nightTargetPct / NIGHT_HOURS.length;
+      NIGHT_HOURS.forEach(h => { state.percents[h] = even; });
+    }
+
+    markAsCustom();
+    recalcAll();
+  }
+
+  // Khi người dùng sửa tay 1 giờ cụ thể hoặc đổi mẫu khách hàng, tỉ lệ vừa ép
+  // (nếu có) không còn đúng nữa nên đưa ô chọn về "Giữ theo số liệu hiện tại".
+  function resetRatioPresetToKeep(){
+    if (elRatioPreset.value !== 'keep'){
+      elRatioPreset.value = 'keep';
+      elCustomRatioWrap.classList.add('hidden');
+    }
+  }
+
+  // ===================== DỰNG BẢNG 24H =====================
+  function buildTable(){
+    let rows = '';
+    for (let h = 0; h < 24; h++){
+      const isDay = dayHourSet.has(h);
+      const label = String(h).padStart(2,'0') + ':00 - ' + String((h+1)%24).padStart(2,'0') + ':00';
+      rows += `
+        <tr class="${isDay ? 'row-day' : 'row-night'}">
+          <td class="px-3 py-1.5 text-[13px] font-mono text-[var(--text)]">${label}</td>
+          <td class="px-1.5 py-1">
+            <div class="flex items-center justify-end gap-1">
+              <input class="cell-input percent-input" type="text" inputmode="decimal" data-hour="${h}">
+              <span class="text-[11px] text-[var(--muted)] font-mono">%</span>
+            </div>
+          </td>
+          <td class="px-1.5 py-1">
+            <div class="flex items-center justify-end gap-1">
+              <input class="cell-input kwh-input" type="text" inputmode="decimal" data-hour="${h}">
+              <span class="text-[11px] text-[var(--muted)] font-mono">kWh</span>
+            </div>
+          </td>
+        </tr>`;
+    }
+    elTableBody.innerHTML = rows;
+  }
+
+  // Đổ giá trị hiện tại (percents + kWh tính toán) vào các ô input trong bảng.
+  // Ô đang được người dùng gõ dở (đang có focus) sẽ được BỎ QUA, không ghi đè —
+  // đây là nguyên nhân chính gây "nhảy" con trỏ / mất dấu , hoặc . khi đang gõ.
+  function refreshTableValues(){
+    const active = document.activeElement;
+    for (let h = 0; h < 24; h++){
+      const pInput = elTableBody.querySelector(`.percent-input[data-hour="${h}"]`);
+      const kInput = elTableBody.querySelector(`.kwh-input[data-hour="${h}"]`);
+      if (pInput !== active) pInput.value = fmt(state.percents[h], 2);
+      if (kInput !== active) kInput.value = fmt(hourKwh(h), 2);
+    }
+  }
+
+  function round2(n){
+    return Math.round((n + Number.EPSILON) * 100) / 100;
+  }
+
+  // Đọc số từ chuỗi người dùng gõ, chấp nhận cả dấu "," lẫn "." làm dấu thập phân.
+  // Dấu xuất hiện SAU CÙNG trong chuỗi được coi là dấu thập phân; các dấu còn lại
+  // (nếu có, đóng vai trò phân cách hàng nghìn) sẽ bị loại bỏ.
+  // Quy ước kiểu Việt Nam: "," là dấu thập phân, "." là phân cách hàng nghìn.
+  //  - Có dấu "," -> "," là thập phân, mọi dấu "." đứng trước là hàng nghìn ("1.500,5" = 1500,5).
+  //  - Chỉ có dấu "." và có dạng nhóm 3 chữ số ("1.500", "12.345.678") -> hàng nghìn (= 1500).
+  //  - Còn lại ("4.0", "0.8") -> "." là thập phân.
+  // decimalOnly = true dùng cho ô không thể có hàng nghìn (%, PSH, hệ số): "." luôn là thập phân.
+  function parseNum(str, decimalOnly){
+    if (typeof str !== 'string') return 0;
+    const s = str.trim().replace(/\s/g, '');
+    if (s === '') return 0;
+    let intPart, decPart = '';
+    if (s.includes(',')){
+      const i = s.lastIndexOf(',');
+      intPart = s.slice(0, i); decPart = s.slice(i + 1);
+    } else if (s.includes('.')){
+      const parts = s.split('.');
+      const looksThousands = !decimalOnly && parts.length > 1 &&
+        /^\d{1,3}$/.test(parts[0]) && parts.slice(1).every(p => /^\d{3}$/.test(p));
+      if (looksThousands){
+        intPart = parts.join('');
+      } else {
+        decPart = parts.pop(); intPart = parts.join('');
+      }
+    } else {
+      intPart = s;
+    }
+    intPart = intPart.replace(/[^0-9]/g, '');
+    decPart = decPart.replace(/[^0-9]/g, '');
+    const val = parseFloat((intPart || '0') + (decPart ? '.' + decPart : ''));
+    return isNaN(val) ? 0 : val;
+  }
+
+  // ===================== BANNER KIỂM TRA TỔNG % =====================
+  function updateValidation(){
+    const total = round2(state.percents.reduce((a,b)=>a+b, 0));
+    const diff = Math.round((total - 100) * 100) / 100;
+    if (Math.abs(diff) < 0.05){
+      elValidation.style.background = 'var(--success-tint)';
+      elValidation.style.color = 'var(--success)';
+      elValidation.innerHTML = `<span>✓ Tổng tỉ lệ 24 giờ hợp lệ</span><span>${fmt(total,2)}%</span>`;
+    } else {
+      elValidation.style.background = 'var(--danger-tint)';
+      elValidation.style.color = 'var(--danger)';
+      const msg = diff > 0 ? `vượt ${fmt(diff,2)}%` : `còn thiếu ${fmt(Math.abs(diff),2)}%`;
+      elValidation.innerHTML = `<span>⚠ Tổng tỉ lệ ${msg} so với 100%</span><span class="flex items-center gap-2"><span>${fmt(total,2)}%</span><button type="button" id="btnNormalize" class="text-[11px] font-semibold bg-white border border-[var(--danger)] text-[var(--danger)] rounded-md px-2 py-0.5">Chuẩn hóa về 100%</button></span>`;
+    }
+  }
+
+  // ===================== TỔNG KẾT NGÀY / ĐÊM & GỢI Ý kWp =====================
+  function updateSummary(){
+    const dayTotal   = DAY_HOURS.reduce((sum,h)=> sum + hourKwh(h), 0);
+    const nightTotal = NIGHT_HOURS.reduce((sum,h)=> sum + hourKwh(h), 0);
+    const grandTotal = dayTotal + nightTotal;
+
+    const dayPct   = grandTotal > 0 ? (dayTotal / grandTotal) * 100 : 0;
+    const nightPct = 100 - dayPct;
+
+    // Công thức gợi ý công suất cho tải: kWp = kWh ban ngày / PSH / PR
+    const psh = state.psh > 0 ? state.psh : 0.0001;
+    const pr = state.pr > 0 ? state.pr : 0.0001;
+    const dod = state.dodPct / 100;
+    const etaOne = Math.sqrt(state.battEffPct / 100) || 0.0001; // hiệu suất 1 chiều (sạc hoặc xả)
+    const loadKwp = dayTotal / psh / pr;
+    const storageCapacity = getStorageCapacityKwh();
+    // Pin chỉ có đúng PSH giờ nắng để sạc: điện cần nạp = dung lượng × DoD ÷ hiệu suất sạc,
+    // rồi quy ra kWp bằng ÷ PSH ÷ PR (giống phần tải).
+    const storageKwp = storageCapacity > 0 ? (storageCapacity * dod / etaOne) / psh / pr : 0;
+    const totalKwp = loadKwp + storageKwp;
+
+    // Gợi ý dung lượng pin để phủ toàn bộ tải đêm: đêm ÷ hiệu suất xả ÷ DoD, làm tròn lên 0,5 kWh
+    suggestedStorageKwh = nightTotal > 0 && dod > 0 ? Math.ceil(nightTotal / etaOne / dod * 2) / 2 : 0;
+    elStorageSuggest.textContent = `Gợi ý phủ 100% tải đêm (${fmt(nightTotal,1)} kWh): ≈ ${fmt(suggestedStorageKwh,1)} kWh pin`;
+
+    elDayTotal.textContent   = fmt(dayTotal, 1)   + ' kWh';
+    elNightTotal.textContent = fmt(nightTotal, 1) + ' kWh';
+
+    elDayRatioLabel.textContent   = 'Ngày ' + fmt(dayPct, 1) + '%';
+    elNightRatioLabel.textContent = 'Đêm ' + fmt(nightPct, 1) + '%';
+    elDayRatioSeg.style.width   = dayPct + '%';
+    elNightRatioSeg.style.width = nightPct + '%';
+
+    // Hiển thị công thức từng bước để dễ hình dung, thay số thực tế vào công thức
+    let formulaHtml = `<div>PV cho tải = (${fmt(dayTotal,1)} kWh ÷ ${fmt(psh,1)} h) ÷ ${fmt(pr,2)} = <b>${fmt(loadKwp,2)} kWp</b></div>`;
+    if (storageKwp > 0){
+      formulaHtml += `<div>PV sạc lưu trữ = (${fmt(storageCapacity,1)} × ${fmt(state.dodPct,0)}% ÷ ${fmt(etaOne,3)}) ÷ ${fmt(psh,1)} ÷ ${fmt(pr,2)} = <b>${fmt(storageKwp,2)} kWp</b></div>`;
+      formulaHtml += `<div class="pt-0.5">Tổng đề xuất = ${fmt(loadKwp,2)} + ${fmt(storageKwp,2)} = <b>${fmt(totalKwp,2)} kWp</b></div>`;
+    }
+    elKwpFormula.innerHTML = formulaHtml;
+
+    elSuggestedKwp.innerHTML = fmt(totalKwp, 2) + ' <span class="text-lg font-medium">kWp</span>';
+
+    if (storageKwp > 0){
+      elSuggestedKwpNote.textContent = `Gồm ${fmt(loadKwp,2)} kWp tải + ${fmt(storageKwp,2)} kWp sạc ${fmt(storageCapacity,1)} kWh lưu trữ`;
+      elSuggestedKwpNote.classList.remove('hidden');
+    } else {
+      elSuggestedKwpNote.classList.add('hidden');
+    }
+
+    return { dayTotal, nightTotal, loadKwp, storageKwp, totalKwp };
+  }
+
+  // ===================== QUY ĐỔI TIỀN ĐIỆN -> kWh =====================
+  // net = tiền điện chưa VAT. Trừ dần từng bậc: mỗi bậc tiêu hết (kWh bậc × đơn giá) rồi sang bậc kế.
+  function netBillToKwh(net){
+    let left = net, kwh = 0;
+    for (const [size, price] of TIERS){
+      const cost = size * price;
+      if (left <= cost){ kwh += left / price; return kwh; }
+      left -= cost; kwh += size;
+    }
+    return kwh;
+  }
+
+  function billToKwh(){
+    const net = state.billVnd / (1 + state.vatPct / 100);
+    if (net <= 0) return 0;
+    if (state.billMode === 'tier') return netBillToKwh(net);
+    return state.flatPrice > 0 ? net / state.flatPrice : 0;
+  }
+
+  // Cập nhật giao diện theo cách nhập; nếu nhập theo tiền thì tính ra kWh/tháng và khóa ô kWh.
+  function applyBillMode(){
+    const byBill = state.billMode !== 'kwh';
+    elVatWrap.classList.toggle('hidden', !byBill);
+    elFlatWrap.classList.toggle('hidden', state.billMode !== 'flat');
+    elBillHint.classList.toggle('hidden', state.billMode !== 'tier');
+    elBillInfo.classList.toggle('hidden', !byBill);
+    elMonthlyKwh.disabled = byBill;
+    elMonthlyKwh.classList.toggle('bg-gray-50', byBill);
+    if (byBill){
+      state.monthlyKwh = billToKwh();
+      elMonthlyKwh.value = fmt(state.monthlyKwh, 1);
+      const avg = state.monthlyKwh > 0 ? state.billVnd / state.monthlyKwh : 0;
+      elBillInfo.textContent = state.monthlyKwh > 0
+        ? `≈ ${fmt(state.monthlyKwh,1)} kWh/tháng · giá bình quân ${fmt(avg,0)} đ/kWh (đã gồm VAT)`
+        : 'Nhập tiền điện hàng tháng để quy ra số kWh.';
+    }
+  }
+
+  // ===================== MÔ PHỎNG THEO GIỜ =====================
+  // Hình dạng PV phát: nửa sóng sin từ 6h đến 18h, chuẩn hóa tổng = 1
+  const PV_SHAPE = (function(){
+    const w = Array.from({length:24}, (_,h)=> (h >= 6 && h <= 17) ? Math.sin(Math.PI * (h + 0.5 - 6) / 12) : 0);
+    const sum = w.reduce((a,b)=>a+b, 0);
+    return w.map(x => x / sum);
+  })();
+
+  // Mô phỏng 1 ngày điển hình. Thứ tự ưu tiên: PV -> tải trực tiếp -> sạc pin -> dư.
+  // Thiếu: pin xả -> mua lưới. Chạy 2 vòng để SOC đầu ngày là trạng thái ổn định.
+  function simulate(kwp, psh){
+    const dailyPv = kwp * psh * state.pr;
+    const usable = getStorageCapacityKwh() * state.dodPct / 100;
+    const eta = Math.sqrt(state.battEffPct / 100) || 0.0001;
+    let soc = 0, res;
+    for (let pass = 0; pass < 2; pass++){
+      res = { hours: [], pv:0, load:0, direct:0, toBatt:0, fromBatt:0, grid:0, surplus:0 };
+      for (let h = 0; h < 24; h++){
+        const pv = dailyPv * PV_SHAPE[h];
+        const load = hourKwh(h);
+        const direct = Math.min(pv, load);
+        const net = pv - direct;
+        const need = load - direct;
+        let charge = 0, deliver = 0, surplus = net;
+        if (net > 0 && usable > 0){
+          charge = Math.min(net, (usable - soc) / eta);
+          soc += charge * eta;
+          surplus = net - charge;
+        }
+        if (need > 0 && soc > 0){
+          deliver = Math.min(need, soc * eta);
+          soc -= deliver / eta;
+        }
+        const grid = need - deliver;
+        res.hours.push({ pv, load, grid, soc });
+        res.pv += pv; res.load += load; res.direct += direct;
+        res.toBatt += charge; res.fromBatt += deliver; res.grid += grid; res.surplus += surplus;
+      }
+    }
+    return res;
+  }
+
+  function pct(a, b){ return b > 0 ? (a / b) * 100 : 0; }
+
+  let lastSim = null;
+  function updateSimulation(s){
+    const kwp = state.kwpOverride > 0 ? state.kwpOverride : s.totalKwp;
+    const psh = state.psh > 0 ? state.psh : 0.0001;
+    const r = simulate(kwp, psh);
+    lastSim = r;
+    document.getElementById('simPv').textContent       = fmt(r.pv, 1) + ' kWh';
+    document.getElementById('simSelfCons').textContent = fmt(pct(r.direct + r.toBatt, r.pv), 1) + '%';
+    document.getElementById('simSelfSuff').textContent = fmt(pct(r.direct + r.fromBatt, r.load), 1) + '%';
+    document.getElementById('simGrid').textContent     = fmt(r.grid, 1) + ' kWh';
+    document.getElementById('simBatt').textContent     = fmt(r.fromBatt, 1) + ' kWh';
+    document.getElementById('simSurplus').textContent  = fmt(r.surplus, 1) + ' kWh';
+    elSimKwpUsed.textContent = `Mô phỏng với ${fmt(kwp,2)} kWp` + (state.kwpOverride > 0 ? ' (nhập tay)' : ' (đề xuất)') + `, PSH ${fmt(psh,1)}, PR ${fmt(state.pr,2)}`;
+    updateAnnual(kwp);
+  }
+
+  function updateAnnual(kwp){
+    const regionPsh = REGIONS[state.region];
+    let tot = { pv:0, load:0, direct:0, toBatt:0, fromBatt:0, grid:0 };
+    const rows = [];
+    for (let m = 0; m < 12; m++){
+      const psh = regionPsh ? regionPsh[m] : state.psh;
+      const r = simulate(kwp, psh);
+      const d = MONTH_DAYS[m];
+      const row = { m, psh, pv:r.pv*d, load:r.load*d, direct:r.direct*d, toBatt:r.toBatt*d, fromBatt:r.fromBatt*d, grid:r.grid*d };
+      for (const k in tot) tot[k] += row[k];
+      rows.push(row);
+    }
+    const maxPv = Math.max(...rows.map(r => r.pv), 1);
+    elAnnualBody.innerHTML = rows.map(r => `
+      <tr class="border-b border-[var(--border)]">
+        <td class="px-3 py-1.5">T${r.m + 1}</td>
+        <td class="px-3 py-1.5 text-right">${fmt(r.psh,1)}</td>
+        <td class="px-3 py-1.5 text-right">${fmt(r.pv,0)}</td>
+        <td class="px-3 py-1.5"><div class="h-2 rounded-full" style="width:${(r.pv / maxPv * 100).toFixed(1)}%;background:var(--day);"></div></td>
+        <td class="px-3 py-1.5 text-right">${fmt(pct(r.direct + r.toBatt, r.pv),0)}%</td>
+        <td class="px-3 py-1.5 text-right">${fmt(pct(r.direct + r.fromBatt, r.load),0)}%</td>
+        <td class="px-3 py-1.5 text-right">${fmt(r.grid,0)}</td>
+      </tr>`).join('');
+    elAnnualFoot.innerHTML = `
+      <tr>
+        <td class="px-3 py-2" colspan="2">Cả năm</td>
+        <td class="px-3 py-2 text-right">${fmt(tot.pv,0)}</td>
+        <td></td>
+        <td class="px-3 py-2 text-right">${fmt(pct(tot.direct + tot.toBatt, tot.pv),0)}%</td>
+        <td class="px-3 py-2 text-right">${fmt(pct(tot.direct + tot.fromBatt, tot.load),0)}%</td>
+        <td class="px-3 py-2 text-right">${fmt(tot.grid,0)}</td>
+      </tr>`;
+    elAnnualNote.textContent = regionPsh
+      ? 'Dùng PSH ước lượng theo tháng của vùng đã chọn; tải giữ nguyên mỗi ngày theo biểu đồ 24h.'
+      : 'Đang dùng PSH cố định cho cả 12 tháng — chọn vùng nắng để thấy biến động theo mùa.';
+  }
+
+  // ===================== BIỂU ĐỒ 24H (Chart.js) =====================
+  let chart;
+  function buildChart(){
+    const ctx = document.getElementById('loadChart').getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: Array.from({length:24}, (_,h)=> String(h).padStart(2,'0')+'h'),
+        datasets: [
+          {
+            type: 'bar', label: 'Tải (kWh)',
+            data: Array.from({length:24}, (_,h)=> round2(hourKwh(h))),
+            backgroundColor: Array.from({length:24}, (_,h)=> dayHourSet.has(h) ? '#F59E0B' : '#4F46E5'),
+            borderRadius: 4, maxBarThickness: 28, order: 4
+          },
+          { type: 'line', label: 'PV phát (kWh)', data: [], borderColor: '#16A34A', backgroundColor: 'rgba(22,163,74,0.12)', fill: true, tension: 0.35, pointRadius: 0, borderWidth: 2, order: 1 },
+          { type: 'line', label: 'Mua từ lưới (kWh)', data: [], borderColor: '#DC2626', borderDash: [5,4], tension: 0.2, pointRadius: 0, borderWidth: 2, order: 2 },
+          { type: 'line', label: 'Điện năng trong pin (kWh)', data: [], borderColor: '#0D9488', tension: 0.2, pointRadius: 0, borderWidth: 2, order: 3 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => ' ' + ctx.dataset.label.replace(' (kWh)','') + ': ' + ctx.parsed.y.toLocaleString('vi-VN', {maximumFractionDigits:2}) + ' kWh'
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display:false }, ticks: { font:{ family:"'JetBrains Mono', monospace", size:10 } } },
+          y: { beginAtZero:true, grid: { color:'#EEF0F3' }, ticks: { font:{ family:"'JetBrains Mono', monospace", size:10 } } }
+        }
+      }
+    });
+  }
+
+  function updateChart(){
+    chart.data.datasets[0].data = Array.from({length:24}, (_,h)=> round2(hourKwh(h)));
+    if (lastSim){
+      chart.data.datasets[1].data = lastSim.hours.map(x => round2(x.pv));
+      chart.data.datasets[2].data = lastSim.hours.map(x => round2(x.grid));
+      chart.data.datasets[3].data = lastSim.hours.map(x => round2(x.soc));
+    }
+    chart.update();
+  }
+
+  // ===================== LƯU / ĐỌC DỮ LIỆU TRÊN TRÌNH DUYỆT (localStorage) =====================
+  // Dữ liệu chỉ lưu cục bộ trên chính trình duyệt này (không gửi lên server nào).
+  // Nếu trình duyệt chặn localStorage (VD: chế độ ẩn danh) thì bỏ qua, không ảnh hưởng app.
+  function saveState(){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        monthlyKwh: state.monthlyKwh,
+        psh: state.psh,
+        profile: elProfile.value,
+        percents: state.percents,
+        storageEnabled: state.storageEnabled,
+        storagePreset: state.storagePreset,
+        storageCustom: state.storageCustom,
+        pr: state.pr,
+        battEffPct: state.battEffPct,
+        dodPct: state.dodPct,
+        region: state.region,
+        kwpOverride: state.kwpOverride,
+        billMode: state.billMode,
+        billVnd: state.billVnd,
+        flatPrice: state.flatPrice,
+        vatPct: state.vatPct
+      }));
+      if (elSaveIndicator){
+        elSaveIndicator.textContent = 'Đã lưu trên trình duyệt';
+        elSaveIndicator.classList.remove('hidden');
+      }
+    } catch(err){
+      if (elSaveIndicator) elSaveIndicator.classList.add('hidden');
+    }
+  }
+
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.percents) || data.percents.length !== 24) return null;
+      return data;
+    } catch(err){
+      return null;
+    }
+  }
+
+  // ===================== VÒNG CẬP NHẬT TỔNG =====================
+  function recalcAll(){
+    refreshTableValues();
+    updateValidation();
+    const summary = updateSummary();
+    updateSimulation(summary);
+    updateChart();
+    saveState();
+  }
+
+  // ===================== SỰ KIỆN =====================
+
+  // Sửa % của 1 giờ -> cập nhật percents[h], kWh của giờ đó tự tính lại theo
+  elTableBody.addEventListener('input', (e) => {
+    const target = e.target;
+    const h = parseInt(target.dataset.hour, 10);
+    if (isNaN(h)) return;
+
+    if (target.classList.contains('percent-input')){
+      state.percents[h] = parseNum(target.value, true);
+      markAsCustom();
+      resetRatioPresetToKeep();
+      recalcAll();
+      // Ô đang gõ được refreshTableValues() bỏ qua nên giữ nguyên nội dung,
+      // không cần focus lại — con trỏ không bị nhảy nữa.
+    }
+
+    if (target.classList.contains('kwh-input')){
+      const kwhVal = parseNum(target.value);
+      const dk = dailyKwh();
+      state.percents[h] = dk > 0 ? (kwhVal / dk) * 100 : 0;
+      markAsCustom();
+      resetRatioPresetToKeep();
+      recalcAll();
+    }
+  });
+
+  // Khi rời khỏi 1 ô trong bảng (blur), định dạng lại giá trị cho gọn (2 chữ số thập phân)
+  elTableBody.addEventListener('focusout', (e) => {
+    const target = e.target;
+    if (!target.classList) return;
+    const h = parseInt(target.dataset.hour, 10);
+    if (isNaN(h)) return;
+    if (target.classList.contains('percent-input')) target.value = fmt(state.percents[h], 2);
+    if (target.classList.contains('kwh-input')) target.value = fmt(hourKwh(h), 2);
+  });
+
+  // Đổi tổng điện tháng hoặc PSH -> chỉ số kWh từng giờ & gợi ý kWp thay đổi theo, % giữ nguyên
+  elMonthlyKwh.addEventListener('input', () => {
+    const val = parseNum(elMonthlyKwh.value);
+    state.monthlyKwh = val < 0 ? 0 : val;
+    recalcAll();
+  });
+  elMonthlyKwh.addEventListener('focusout', () => {
+    elMonthlyKwh.value = fmt(state.monthlyKwh, 0);
+  });
+
+  elPsh.addEventListener('input', () => {
+    const val = parseNum(elPsh.value, true);
+    state.psh = val <= 0 ? 0 : val;
+    recalcAll();
+  });
+  elPsh.addEventListener('focusout', () => {
+    elPsh.value = fmt(state.psh, 1);
+  });
+
+  // Đổi mẫu khách hàng -> load lại toàn bộ % của mẫu đó vào bảng
+  elProfile.addEventListener('change', () => {
+    const key = elProfile.value;
+    state.percents = PROFILES[key].slice();
+    resetRatioPresetToKeep();
+    recalcAll();
+  });
+
+  // Chọn tỉ lệ Ngày/Đêm dựng sẵn (VD: 40/60, 30/70...) -> co giãn ngay bảng 24h theo tỉ lệ đó
+  elRatioPreset.addEventListener('change', () => {
+    const val = elRatioPreset.value;
+    if (val === 'keep'){
+      elCustomRatioWrap.classList.add('hidden');
+      return;
+    }
+    if (val === 'custom'){
+      elCustomRatioWrap.classList.remove('hidden');
+      applyDayNightRatio(parseNum(elRatioCustom.value, true));
+      return;
+    }
+    elCustomRatioWrap.classList.add('hidden');
+    const dayPct = Number(val.split('-')[0]);
+    applyDayNightRatio(dayPct);
+  });
+
+  // Gõ tay % Ngày khi đang ở chế độ "Tùy chỉnh"
+  elRatioCustom.addEventListener('input', () => {
+    if (elRatioPreset.value !== 'custom') return;
+    applyDayNightRatio(parseNum(elRatioCustom.value, true));
+  });
+  elRatioCustom.addEventListener('focusout', () => {
+    const clamped = Math.min(100, Math.max(0, parseNum(elRatioCustom.value, true)));
+    elRatioCustom.value = fmt(clamped, 1);
+  });
+
+  // ----- Lưu trữ (BESS) -----
+  elStorageEnable.addEventListener('change', () => {
+    state.storageEnabled = elStorageEnable.checked;
+    elStorageOptionsWrap.classList.toggle('hidden', !state.storageEnabled);
+    elStorageHint.classList.toggle('hidden', !state.storageEnabled);
+    elStorageSuggestWrap.classList.toggle('hidden', !state.storageEnabled);
+    recalcAll();
+  });
+
+  elStoragePreset.addEventListener('change', () => {
+    state.storagePreset = elStoragePreset.value;
+    elStorageCustomWrap.classList.toggle('hidden', state.storagePreset !== 'custom');
+    recalcAll();
+  });
+
+  elStorageCustom.addEventListener('input', () => {
+    state.storageCustom = parseNum(elStorageCustom.value);
+    if (state.storagePreset === 'custom') recalcAll();
+  });
+  elStorageCustom.addEventListener('focusout', () => {
+    elStorageCustom.value = fmt(Math.max(0, state.storageCustom), 2);
+  });
+
+  // ----- Nhập theo tiền điện -----
+  elBillMode.addEventListener('change', () => {
+    state.billMode = elBillMode.value;
+    applyBillMode();
+    recalcAll();
+  });
+  elBillVnd.addEventListener('input', () => {
+    state.billVnd = Math.max(0, parseNum(elBillVnd.value));
+    // Gõ tiền điện khi đang ở chế độ kWh -> tự chuyển sang quy đổi theo bậc thang EVN
+    if (state.billMode === 'kwh' && state.billVnd > 0){
+      state.billMode = 'tier';
+      elBillMode.value = 'tier';
+    }
+    applyBillMode(); recalcAll();
+  });
+  elBillVnd.addEventListener('focusout', () => { elBillVnd.value = state.billVnd > 0 ? fmt(state.billVnd, 0) : ''; });
+  elFlatPrice.addEventListener('input', () => {
+    state.flatPrice = Math.max(0, parseNum(elFlatPrice.value));
+    applyBillMode(); recalcAll();
+  });
+  elFlatPrice.addEventListener('focusout', () => { elFlatPrice.value = fmt(state.flatPrice, 0); });
+  elVat.addEventListener('input', () => {
+    state.vatPct = Math.min(30, Math.max(0, parseNum(elVat.value, true)));
+    applyBillMode(); recalcAll();
+  });
+  elVat.addEventListener('focusout', () => { elVat.value = fmt(state.vatPct, 1); });
+
+  // ----- Chuẩn hóa tổng % về 100 -----
+  elValidation.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('#btnNormalize')) return;
+    const total = state.percents.reduce((a,b)=>a+b, 0);
+    if (total <= 0) return;
+    state.percents = state.percents.map(p => p * 100 / total);
+    recalcAll();
+  });
+
+  // ----- Gợi ý dung lượng pin theo tải đêm -----
+  elBtnApplySuggest.addEventListener('click', () => {
+    if (suggestedStorageKwh <= 0) return;
+    state.storageCustom = suggestedStorageKwh;
+    state.storagePreset = 'custom';
+    elStoragePreset.value = 'custom';
+    elStorageCustomWrap.classList.remove('hidden');
+    elStorageCustom.value = fmt(suggestedStorageKwh, 2);
+    recalcAll();
+  });
+
+  // ----- Hệ số kỹ thuật & mô phỏng -----
+  elPr.addEventListener('input', () => {
+    state.pr = Math.min(1, Math.max(0.3, parseNum(elPr.value, true)));
+    recalcAll();
+  });
+  elPr.addEventListener('focusout', () => { elPr.value = fmt(state.pr, 2); });
+
+  elBattEff.addEventListener('input', () => {
+    state.battEffPct = Math.min(100, Math.max(50, parseNum(elBattEff.value, true)));
+    recalcAll();
+  });
+  elBattEff.addEventListener('focusout', () => { elBattEff.value = fmt(state.battEffPct, 0); });
+
+  elDod.addEventListener('input', () => {
+    state.dodPct = Math.min(100, Math.max(10, parseNum(elDod.value, true)));
+    recalcAll();
+  });
+  elDod.addEventListener('focusout', () => { elDod.value = fmt(state.dodPct, 0); });
+
+  elRegion.addEventListener('change', () => {
+    state.region = elRegion.value;
+    const arr = REGIONS[state.region];
+    if (arr){
+      state.psh = Math.round(arr.reduce((a,b)=>a+b, 0) / 12 * 10) / 10;
+      elPsh.value = fmt(state.psh, 1);
+    }
+    recalcAll();
+  });
+
+  elKwpOverride.addEventListener('input', () => {
+    state.kwpOverride = Math.max(0, parseNum(elKwpOverride.value, true));
+    recalcAll();
+  });
+  elKwpOverride.addEventListener('focusout', () => {
+    elKwpOverride.value = state.kwpOverride > 0 ? fmt(state.kwpOverride, 2) : '';
+  });
+
+  // Nút "Khôi phục mặc định" -> xóa dữ liệu đã lưu trên trình duyệt và tải lại trang
+  elBtnReset.addEventListener('click', () => {
+    const ok = confirm('Xóa toàn bộ dữ liệu đã lưu trên trình duyệt này và khôi phục về mẫu mặc định?');
+    if (!ok) return;
+    try { localStorage.removeItem(STORAGE_KEY); } catch(err){ /* bỏ qua nếu không truy cập được */ }
+    location.reload();
+  });
+
+  // ===================== KHỞI TẠO =====================
+  function init(){
+    // Ưu tiên khôi phục dữ liệu đã lưu từ lần dùng trước trên chính trình duyệt này
+    const saved = loadState();
+    if (saved){
+      state.monthlyKwh = typeof saved.monthlyKwh === 'number' ? saved.monthlyKwh : state.monthlyKwh;
+      state.psh = typeof saved.psh === 'number' ? saved.psh : state.psh;
+      state.percents = saved.percents.slice();
+      elProfile.value = PROFILES.hasOwnProperty(saved.profile) ? saved.profile : 'custom';
+      state.storageEnabled = !!saved.storageEnabled;
+      state.storagePreset = typeof saved.storagePreset === 'string' ? saved.storagePreset : state.storagePreset;
+      state.storageCustom = typeof saved.storageCustom === 'number' ? saved.storageCustom : state.storageCustom;
+    } else {
+      elProfile.value = 'office';
+    }
+
+    const num = (v, d) => typeof v === 'number' && isFinite(v) ? v : d;
+    if (saved){
+      state.pr = Math.min(1, Math.max(0.3, num(saved.pr, state.pr)));
+      state.battEffPct = Math.min(100, Math.max(50, num(saved.battEffPct, state.battEffPct)));
+      state.dodPct = Math.min(100, Math.max(10, num(saved.dodPct, state.dodPct)));
+      state.region = REGIONS.hasOwnProperty(saved.region) ? saved.region : 'manual';
+      state.kwpOverride = Math.max(0, num(saved.kwpOverride, 0));
+      state.billMode = ['kwh','tier','flat'].includes(saved.billMode) ? saved.billMode : 'kwh';
+      state.billVnd = Math.max(0, num(saved.billVnd, 0));
+      state.flatPrice = Math.max(0, num(saved.flatPrice, state.flatPrice));
+      state.vatPct = Math.min(30, Math.max(0, num(saved.vatPct, state.vatPct)));
+    }
+    elBillMode.value = state.billMode;
+    elBillVnd.value = state.billVnd > 0 ? fmt(state.billVnd, 0) : '';
+    elFlatPrice.value = fmt(state.flatPrice, 0);
+    elVat.value = fmt(state.vatPct, 1);
+    elPr.value = fmt(state.pr, 2);
+    elBattEff.value = fmt(state.battEffPct, 0);
+    elDod.value = fmt(state.dodPct, 0);
+    elRegion.value = state.region;
+    elKwpOverride.value = state.kwpOverride > 0 ? fmt(state.kwpOverride, 2) : '';
+
+    elMonthlyKwh.value = fmt(state.monthlyKwh, 0);
+    elPsh.value = fmt(state.psh, 1);
+    applyBillMode();
+
+    elStorageEnable.checked = state.storageEnabled;
+    elStorageOptionsWrap.classList.toggle('hidden', !state.storageEnabled);
+    elStorageHint.classList.toggle('hidden', !state.storageEnabled);
+    elStorageSuggestWrap.classList.toggle('hidden', !state.storageEnabled);
+    elStoragePreset.value = ['5','14','16'].includes(state.storagePreset) ? state.storagePreset : 'custom';
+    elStorageCustomWrap.classList.toggle('hidden', elStoragePreset.value !== 'custom');
+    elStorageCustom.value = fmt(state.storageCustom, 2);
+
+    buildTable();
+    buildChart();
+    recalcAll();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
